@@ -36,7 +36,7 @@ import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 
-@Composable fun VisionScreen(compact: Boolean = false) {
+@Composable fun VisionScreen(ai: VisionInference, compact: Boolean = false) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     var foreground by remember { mutableStateOf(owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) }
@@ -57,12 +57,7 @@ import java.net.URL
     Text(if (compact) "Camera" else "AI Vision", style = MaterialTheme.typography.titleLarge)
     var aiEnabled by rememberSaveable { mutableStateOf(false) }
     var prediction by remember { mutableStateOf("Waiting for frame") }
-    val ai = remember { VisionInference() }
-    DisposableEffect(ai) { onDispose { ai.close() } }
-    val modelPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) { aiEnabled = false; prediction = ai.load(context, uri) }
-    }
-    val activeAI = !compact && aiEnabled && running && foreground
+    val activeAI = !compact && aiEnabled && ai.ready && running && foreground
     LaunchedEffect(activeAI, source) { if (activeAI) prediction = "Waiting for frame" }
     val analyze: (Bitmap) -> Unit = { bitmap -> if (activeAI) ai.submit(bitmap) { prediction = it } }
     listOf(listOf("Rear", "Front", "USB"), listOf("ESP32-CAM", "RTSP")).forEach { group ->
@@ -93,9 +88,8 @@ import java.net.URL
     if (!compact) {
         Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) { Text("AI mode", modifier = Modifier.weight(1f)); Switch(aiEnabled, { aiEnabled = it }, enabled = ai.ready) }
-            OutlinedButton(onClick = { modelPicker.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth()) { Text(if (ai.ready) "Change model" else "Select TFLite model") }
-            Text("RGB float32 image classifier · [1,H,W,3] → [1,N]", style = MaterialTheme.typography.bodySmall)
-            Text(if (aiEnabled || !ai.ready) prediction else "Model loaded · AI off", style = MaterialTheme.typography.bodyMedium)
+            Text(if (ai.ready) "Model ready" else "Select a model in Setup", style = MaterialTheme.typography.bodySmall)
+            Text(if (!ai.ready) ai.modelStatus else if (aiEnabled) prediction else "Model loaded · AI off", style = MaterialTheme.typography.bodyMedium)
         } }
     }
 }
@@ -197,4 +191,21 @@ import java.net.URL
     val bitmap = frame
     if (bitmap != null) Image(bitmap.asImageBitmap(), contentDescription = "Live camera", modifier = Modifier.fillMaxSize())
     else Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("Waiting for video") }
+}
+
+@Composable fun AiModelSettings(ai: VisionInference) {
+    val context = LocalContext.current
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) ai.load(context, uri)
+    }
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("AI model", style = MaterialTheme.typography.titleMedium)
+            Text(ai.modelStatus, style = MaterialTheme.typography.bodySmall)
+            OutlinedButton(onClick = { picker.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth()) {
+                Text(if (ai.ready) "Change TFLite model" else "Select TFLite model")
+            }
+            Text("Float32 RGB classifier · [1,H,W,3] → [1,N]", style = MaterialTheme.typography.bodySmall)
+        }
+    }
 }

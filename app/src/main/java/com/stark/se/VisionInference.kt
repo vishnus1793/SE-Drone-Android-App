@@ -26,9 +26,12 @@ class VisionInference {
     private var last = 0L
     var ready by mutableStateOf(false)
         private set
+    var modelStatus by mutableStateOf("No model selected")
+        private set
     fun load(context: Context, uri: Uri): String {
         if (closed) return "Engine closed"
         ready = false
+        modelStatus = "Loading model…"
         val token = ++generation
         worker.execute {
             var candidate: Interpreter? = null
@@ -42,8 +45,8 @@ class VisionInference {
                 val i = model.getInputTensor(0); val o = model.getOutputTensor(0); val a = i.shape(); val b = o.shape()
                 require(model.inputTensorCount == 1 && model.outputTensorCount == 1 && i.dataType() == DataType.FLOAT32 && o.dataType() == DataType.FLOAT32 && a.size == 4 && a[0] == 1 && a[1] in 1..1024 && a[2] in 1..1024 && a[3] == 3 && b.size == 2 && b[0] == 1 && b[1] in 1..10000)
                 engine?.close(); engine = model; candidate = null
-                main.post { if (!closed && token == generation) ready = true }
-            } catch (e: Exception) { candidate?.close(); main.post { if (!closed && token == generation) ready = false } }
+                main.post { if (!closed && token == generation) { ready = true; modelStatus = "Model loaded" } }
+            } catch (e: Exception) { candidate?.close(); main.post { if (!closed && token == generation) { ready = false; modelStatus = "Model invalid or unsupported" } } }
         }
         return "Loading model · unsupported models cannot enable AI"
     }
