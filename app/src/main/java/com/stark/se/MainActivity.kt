@@ -34,6 +34,8 @@ class MainActivity : ComponentActivity() {
     var tab by remember { mutableIntStateOf(0) }
     val cameraState = rememberSaveableStateHolder()
     val ai = remember { VisionInference() }
+    val aiContext = androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(ai) { ai.restore(aiContext) }
     DisposableEffect(ai) { onDispose { ai.close() } }
     var motors by remember { mutableIntStateOf(4) }
     var host by remember { mutableStateOf("192.168.4.1") }

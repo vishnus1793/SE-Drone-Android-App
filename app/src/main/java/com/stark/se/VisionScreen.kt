@@ -200,12 +200,19 @@ import java.net.URL
     }
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("AI model", style = MaterialTheme.typography.titleMedium)
-            Text(ai.modelStatus, style = MaterialTheme.typography.bodySmall)
-            OutlinedButton(onClick = { picker.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth()) {
-                Text(if (ai.ready) "Change TFLite model" else "Select TFLite model")
+            Text("AI models", style = MaterialTheme.typography.titleMedium)
+            Text(ai.modelStatus)
+            Text("Download once · Run offline", style = MaterialTheme.typography.bodySmall)
+            Button(onClick = { ai.download(context) }, enabled = !ai.loading, modifier = Modifier.fillMaxWidth()) { Text("Download EfficientDet Lite0") }
+            OutlinedButton(onClick = { picker.launch(arrayOf("*/*")) }, enabled = !ai.loading, modifier = Modifier.fillMaxWidth()) { Text("Import local model") }
+            Text("TFLite / ONNX float RGB classifiers; EfficientDet Lite0 detector. PT checkpoints require export.", style = MaterialTheme.typography.bodySmall)
+            ai.installed.forEach { name ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(name, Modifier.weight(1f))
+                    TextButton(onClick = { ai.select(context, name) }, enabled = !ai.loading) { Text("Use") }
+                    TextButton(onClick = { ai.delete(context, name) }, enabled = !ai.loading) { Text("Delete") }
+                }
             }
-            Text("Float32 RGB classifier · [1,H,W,3] → [1,N]", style = MaterialTheme.typography.bodySmall)
         }
     }
 }

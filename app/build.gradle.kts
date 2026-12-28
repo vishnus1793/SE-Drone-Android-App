@@ -2,12 +2,14 @@ plugins { id("com.android.application"); id("org.jetbrains.kotlin.android"); id(
 android {
     namespace = "com.stark.se"
     compileSdk = 35
-    defaultConfig { applicationId = "com.stark.se"; minSdk = 26; targetSdk = 35; versionCode = 12; versionName = "0.4.5" }
+    defaultConfig { applicationId = "com.stark.se"; minSdk = 26; targetSdk = 35; versionCode = 14; versionName = "0.6.0" }
     buildFeatures { compose = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }
 }
 dependencies {
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")
+    implementation("com.google.mediapipe:tasks-vision:0.10.21")
     implementation("org.tensorflow:tensorflow-lite:2.17.0")
     implementation("androidx.camera:camera-camera2:1.4.1")
     implementation("androidx.camera:camera-lifecycle:1.4.1")
