@@ -1,0 +1,36 @@
+# Gradle and Kotlin
+.gradle/
+.kotlin/
+**/build/
+local.properties
+
+# Android build artifacts
+*.apk
+*.aab
+*.dex
+*.class
+.cxx/
+.externalNativeBuild/
+captures/
+
+# Android Studio
+.idea/
+*.iml
+out/
+
+# Signing and credentials
+*.jks
+*.keystore
+key.properties
+keystore.properties
+.env
+.env.*
+!.env.example
+
+# Temporary files
+*.log
+*.tmp
+*.bak
+.DS_Store
+Thumbs.db
+.vscode/
