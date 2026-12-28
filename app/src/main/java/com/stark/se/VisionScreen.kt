@@ -36,7 +36,7 @@ import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 
-@Composable fun VisionScreen() {
+@Composable fun VisionScreen(compact: Boolean = false) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     var foreground by remember { mutableStateOf(owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) }
@@ -48,13 +48,23 @@ import java.net.URL
     var source by rememberSaveable { mutableStateOf("Rear") }
     var mjpeg by rememberSaveable { mutableStateOf("http://192.168.4.2:81/stream") }
     var rtsp by rememberSaveable { mutableStateOf("rtsp://192.168.1.100:554/stream") }
-    var running by remember { mutableStateOf(false) }
+    var running by rememberSaveable { mutableStateOf(false) }
     var status by remember { mutableStateOf("Disconnected") }
     var permitted by remember { mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         permitted = granted; running = granted; status = if (granted) "Connecting" else "Camera permission denied"
     }
-    Text("AI Vision", style = MaterialTheme.typography.titleLarge)
+    Text(if (compact) "Camera" else "AI Vision", style = MaterialTheme.typography.titleLarge)
+    var aiEnabled by rememberSaveable { mutableStateOf(false) }
+    var prediction by remember { mutableStateOf("Waiting for frame") }
+    val ai = remember { VisionInference() }
+    DisposableEffect(ai) { onDispose { ai.close() } }
+    val modelPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) { aiEnabled = false; prediction = ai.load(context, uri) }
+    }
+    val activeAI = !compact && aiEnabled && running && foreground
+    LaunchedEffect(activeAI, source) { if (activeAI) prediction = "Waiting for frame" }
+    val analyze: (Bitmap) -> Unit = { bitmap -> if (activeAI) ai.submit(bitmap) { prediction = it } }
     listOf(listOf("Rear", "Front", "USB"), listOf("ESP32-CAM", "RTSP")).forEach { group ->
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             group.forEach { name -> FilterChip(selected = source == name, onClick = { running = false; source = name; status = "Disconnected" }, label = { Text(name) }) }
@@ -65,9 +75,9 @@ import java.net.URL
     Card(Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
         if (running && foreground) {
             when (source) {
-                "ESP32-CAM" -> MjpegPreview(mjpeg) { status = it }
-                "RTSP" -> RtspPreview(rtsp) { status = it }
-                else -> if (permitted) LocalPreview(source) { status = it }
+                "ESP32-CAM" -> MjpegPreview(mjpeg, analyze) { status = it }
+                "RTSP" -> RtspPreview(rtsp, analyze) { status = it }
+                else -> if (permitted) LocalPreview(source, analyze) { status = it }
             }
         } else Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("Camera not connected") }
     }
@@ -80,14 +90,23 @@ import java.net.URL
         } else { running = true; status = "Connecting" }
     }) { Text(if (running) "Disconnect" else "Connect camera") }
     if (source == "USB") Text("Requires an external camera exposed by Android Camera2. Raw USB UVC devices are not supported by this build.")
-    Text("Live preview only. AI inference is not enabled.", style = MaterialTheme.typography.bodySmall)
+    if (!compact) {
+        Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) { Text("AI mode", modifier = Modifier.weight(1f)); Switch(aiEnabled, { aiEnabled = it }, enabled = ai.ready) }
+            OutlinedButton(onClick = { modelPicker.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth()) { Text(if (ai.ready) "Change model" else "Select TFLite model") }
+            Text("RGB float32 image classifier · [1,H,W,3] → [1,N]", style = MaterialTheme.typography.bodySmall)
+            Text(if (aiEnabled || !ai.ready) prediction else "Model loaded · AI off", style = MaterialTheme.typography.bodyMedium)
+        } }
+    }
 }
 
-@Composable private fun LocalPreview(source: String, status: (String) -> Unit) {
+@Composable private fun LocalPreview(source: String, frame: (Bitmap) -> Unit, status: (String) -> Unit) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     val view = remember { PreviewView(context).apply { implementationMode = PreviewView.ImplementationMode.COMPATIBLE } }
     val report by rememberUpdatedState(status)
+    val deliver by rememberUpdatedState(frame)
+    LaunchedEffect(view) { while (isActive) { view.bitmap?.let { deliver(it) }; delay(750) } }
     AndroidView(factory = { view }, modifier = Modifier.fillMaxSize())
     DisposableEffect(source, owner, view) {
         val future = ProcessCameraProvider.getInstance(context)
@@ -113,27 +132,32 @@ import java.net.URL
 }
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-@Composable private fun RtspPreview(url: String, status: (String) -> Unit) {
+@Composable private fun RtspPreview(url: String, frame: (Bitmap) -> Unit, status: (String) -> Unit) {
     val context = LocalContext.current
     val report by rememberUpdatedState(status)
     val player = remember(url) { ExoPlayer.Builder(context).build() }
-    AndroidView(factory = { PlayerView(it).apply { useController = false; this.player = player } }, update = { it.player = player }, modifier = Modifier.fillMaxSize())
+    val texture = remember { android.view.TextureView(context) }
+    val deliver by rememberUpdatedState(frame)
+    AndroidView(factory = { texture }, modifier = Modifier.fillMaxSize())
+    LaunchedEffect(texture) { while (isActive) { if (texture.isAvailable) texture.bitmap?.let { deliver(it) }; delay(750) } }
     DisposableEffect(player, url) {
         val listener = object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) { report(when(state) { Player.STATE_READY -> "Live"; Player.STATE_BUFFERING -> "Buffering"; Player.STATE_ENDED -> "Stream ended"; else -> "Connecting" }) }
             override fun onPlayerError(error: PlaybackException) { report("RTSP error: ${error.errorCodeName}") }
         }
+        player.setVideoTextureView(texture)
         player.addListener(listener)
         try {
             require(url.startsWith("rtsp://", true))
             player.setMediaSource(RtspMediaSource.Factory().setForceUseRtpTcp(true).createMediaSource(MediaItem.fromUri(url)))
             player.prepare(); player.playWhenReady = true
         } catch (e: Exception) { report("Invalid or unsupported RTSP URL") }
-        onDispose { player.removeListener(listener); player.release() }
+        onDispose { player.clearVideoTextureView(texture); player.removeListener(listener); player.release() }
     }
 }
 
-@Composable private fun MjpegPreview(url: String, status: (String) -> Unit) {
+@Composable private fun MjpegPreview(url: String, onFrame: (Bitmap) -> Unit, status: (String) -> Unit) {
+    val deliver by rememberUpdatedState(onFrame)
     var frame by remember(url) { mutableStateOf<Bitmap?>(null) }
     val report by rememberUpdatedState(status)
     LaunchedEffect(url) {
@@ -159,7 +183,7 @@ import java.net.URL
                                     BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
                                     if (options.outWidth in 1..4096 && options.outHeight in 1..4096) {
                                         val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-                                        if (bitmap != null) withContext(Dispatchers.Main) { frame = bitmap; report("Live") }
+                                        if (bitmap != null) withContext(Dispatchers.Main) { frame = bitmap; report("Live"); deliver(bitmap) }
                                     }
                                 }
                             }
