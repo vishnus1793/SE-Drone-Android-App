@@ -47,7 +47,8 @@ class MainActivity : ComponentActivity() {
     var pitch by remember { mutableFloatStateOf(0f) }
     var roll by remember { mutableFloatStateOf(0f) }
     var selectedMotor by remember { mutableIntStateOf(1) }
-    var simulatedMotor by remember { mutableFloatStateOf(0f) }
+    var motorSpeeds by rememberSaveable { mutableStateOf(FloatArray(6)) }
+    val simulatedMotor = motorSpeeds[selectedMotor - 1]
     var history by remember { mutableStateOf(listOf<String>()) }
     LaunchedEffect(monitor,host) {
         connected=false; distance="—"; uptime="—"
@@ -70,22 +71,33 @@ class MainActivity : ComponentActivity() {
         Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(padding).padding(horizontal=18.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(14.dp)) {
             Spacer(Modifier.height(8.dp))
             when(tab) {
-                0 -> { Text("Overview",style=MaterialTheme.typography.titleLarge); Text(status,style=MaterialTheme.typography.bodySmall); AnimatedOverviewDrone(motors, selectedMotor, simulatedMotor); Row(horizontalArrangement=Arrangement.spacedBy(10.dp)){ Metric("Ground distance",distance,Modifier.weight(1f)); Metric("Battery","—",Modifier.weight(1f)) }; Row(horizontalArrangement=Arrangement.spacedBy(10.dp)){ Metric("ESP uptime",uptime,Modifier.weight(1f)); Metric("Airframe","X$motors",Modifier.weight(1f)) } }
+                0 -> { Text("Overview",style=MaterialTheme.typography.titleLarge); Text(status,style=MaterialTheme.typography.bodySmall); AnimatedOverviewDrone(motors, selectedMotor, motorSpeeds); Row(horizontalArrangement=Arrangement.spacedBy(10.dp)){ Metric("Ground distance",distance,Modifier.weight(1f)); Metric("Battery","—",Modifier.weight(1f)) }; Row(horizontalArrangement=Arrangement.spacedBy(10.dp)){ Metric("ESP uptime",uptime,Modifier.weight(1f)); Metric("Airframe","X$motors",Modifier.weight(1f)) } }
                 1 -> cameraState.SaveableStateProvider("camera") { VisionScreen(ai, compact = true) }
                 2 -> cameraState.SaveableStateProvider("camera") { VisionScreen(ai) }
                 3 -> {
-                    Text("Motor test",style=MaterialTheme.typography.titleLarge)
+                    Text("Motor Test",style=MaterialTheme.typography.headlineSmall)
                     Text("Simulation only · ESC output disabled",style=MaterialTheme.typography.bodySmall)
-                    AnimatedOverviewDrone(motors, selectedMotor, simulatedMotor)
-                    (1..motors).chunked(3).forEach { group -> Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) { group.forEach { n -> FilterChip(selectedMotor==n,{selectedMotor=n;simulatedMotor=0f},{Text("M%02d".format(n))}) } } }
-                    Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(16.dp)) {
-                        Text("Motor %02d".format(selectedMotor),style=MaterialTheme.typography.labelLarge)
-                        Text("${simulatedMotor.toInt()}%",style=MaterialTheme.typography.headlineMedium)
-                        Slider(simulatedMotor,{simulatedMotor=it},valueRange=0f..100f)
-                        OutlinedButton(onClick={simulatedMotor=0f},modifier=Modifier.fillMaxWidth()){Text("Stop simulation")}
+                    AnimatedOverviewDrone(motors, selectedMotor, motorSpeeds)
+                    (1..motors).chunked(if(motors==4) 4 else 3).forEach { group ->
+                        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                            group.forEach { n ->
+                                OutlinedButton(onClick={selectedMotor=n},modifier=Modifier.weight(1f),
+                                    contentPadding=PaddingValues(vertical=10.dp),
+                                    shape=androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+                                    colors=ButtonDefaults.outlinedButtonColors(containerColor=if(selectedMotor==n) Color(0xFF087DEB) else Color(0xFF151E2C),contentColor=Color.White)) {
+                                    Column(horizontalAlignment=Alignment.CenterHorizontally) { Text("M%02d".format(n)); Text("${motorSpeeds[n-1].toInt()}%",style=MaterialTheme.typography.labelSmall) }
+                                }
+                            }
+                        }
+                    }
+                    Card(Modifier.fillMaxWidth(),shape=androidx.compose.foundation.shape.RoundedCornerShape(18.dp),colors=CardDefaults.cardColors(containerColor=Color(0xFF151F2E))) { Column(Modifier.padding(20.dp)) {
+                        Text("Motor %02d".format(selectedMotor),style=MaterialTheme.typography.titleMedium,color=Color(0xFFAAB8CA))
+                        Text("${simulatedMotor.toInt()}%",style=MaterialTheme.typography.displaySmall)
+                        Slider(simulatedMotor,{ value -> motorSpeeds=motorSpeeds.copyOf().apply { this[selectedMotor-1]=value } },valueRange=0f..100f)
                     } }
+                    OutlinedButton(onClick={motorSpeeds=FloatArray(6)},modifier=Modifier.fillMaxWidth().height(54.dp),shape=androidx.compose.foundation.shape.RoundedCornerShape(16.dp),border=androidx.compose.foundation.BorderStroke(1.dp,Color(0xFF69AFFF))){Text("■   Stop Simulation",color=Color(0xFF69AFFF))}
                 }
-                4 -> { Text("Setup",style=MaterialTheme.typography.titleLarge); Text(status,style=MaterialTheme.typography.bodySmall); Text("Airframe"); Row(horizontalArrangement=Arrangement.spacedBy(10.dp)){ listOf(4,6).forEach { n -> FilterChip(selected=motors==n,onClick={motors=n;selectedMotor=1;simulatedMotor=0f},label={Text("X$n")}) } }; OutlinedTextField(host,{host=it},label={Text("ESP32 IPv4 address")},singleLine=true,enabled=!monitor,modifier=Modifier.fillMaxWidth()); Button(onClick={monitor=!monitor},modifier=Modifier.fillMaxWidth()){Text(if(monitor) "Disconnect" else "Connect telemetry")}; Text("Join the ESP32 Wi-Fi network in Android settings first. No internet required."); AiModelSettings(ai); Text("Physical control requires a separately validated flight controller and safety system.") }
+                4 -> { Text("Setup",style=MaterialTheme.typography.titleLarge); Text(status,style=MaterialTheme.typography.bodySmall); Text("Airframe"); Row(horizontalArrangement=Arrangement.spacedBy(10.dp)){ listOf(4,6).forEach { n -> FilterChip(selected=motors==n,onClick={if(motors!=n){motors=n;selectedMotor=1;motorSpeeds=FloatArray(6)}},label={Text("X$n")}) } }; OutlinedTextField(host,{host=it},label={Text("ESP32 IPv4 address")},singleLine=true,enabled=!monitor,modifier=Modifier.fillMaxWidth()); Button(onClick={monitor=!monitor},modifier=Modifier.fillMaxWidth()){Text(if(monitor) "Disconnect" else "Connect telemetry")}; Text("Join the ESP32 Wi-Fi network in Android settings first. No internet required."); AiModelSettings(ai); Text("Physical control requires a separately validated flight controller and safety system.") }
             }
             Spacer(Modifier.height(16.dp))
         }

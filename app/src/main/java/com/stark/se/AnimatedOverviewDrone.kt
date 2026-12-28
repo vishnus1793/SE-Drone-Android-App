@@ -19,20 +19,22 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.*
 
 @Composable
-fun AnimatedOverviewDrone(motors: Int, selectedMotor: Int, speed: Float) {
-    var angle by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(selectedMotor, speed) {
-        if (speed > 0f) {
+fun AnimatedOverviewDrone(motors: Int, selectedMotor: Int, speeds: FloatArray) {
+    val angles = remember { mutableStateListOf(0f,0f,0f,0f,0f,0f) }
+    LaunchedEffect(speeds, motors) {
+        if (speeds.take(motors).any { it > 0f }) {
             var last = withFrameNanos { it }
             while (true) withFrameNanos { now ->
-                angle = (angle + (now - last) / 1_000_000_000f * speed * 12f) % 360f
+                for (i in 0 until motors) if (speeds[i] > 0f) {
+                    angles[i] = (angles[i] + (now-last)/1_000_000_000f * speeds[i]*12f) % 360f
+                }
                 last = now
             }
         }
     }
     val accent = MaterialTheme.colorScheme.primary
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Canvas(Modifier.fillMaxWidth().height(210.dp)) {
+        Canvas(Modifier.fillMaxWidth().height(260.dp)) {
             val r = size.minDimension * .29f
             val c = center
             drawCircle(accent.copy(alpha = .10f), r * 1.65f, center, style = Stroke(1.dp.toPx()))
@@ -45,8 +47,12 @@ fun AnimatedOverviewDrone(motors: Int, selectedMotor: Int, speed: Float) {
             points.forEachIndexed { i, p ->
                 drawCircle(Color(0xFF243449), r * .33f, p)
                 drawCircle(accent.copy(alpha = .35f), r * .33f, p, style = Stroke(1.dp.toPx()))
-                rotate(if (i + 1 == selectedMotor && speed > 0f) angle else 0f, pivot = p) {
-                    drawLine(accent, p - Offset(r * .27f, 0f), p + Offset(r * .27f, 0f), r * .065f, StrokeCap.Round)
+                rotate(angles[i], pivot = p) {
+                    repeat(3) { blade ->
+                        rotate(blade * 120f, pivot = p) {
+                            drawLine(Color(0xFFB9D5EC), p - Offset(0f,r*.10f), p - Offset(0f,r*.25f), r*.075f, StrokeCap.Round)
+                        }
+                    }
                 }
                 drawCircle(Color(0xFFABC5DE), r * .075f, p)
                 if (i + 1 == selectedMotor) drawCircle(accent, r * .36f, p, style = Stroke(2.dp.toPx()))
@@ -58,6 +64,6 @@ fun AnimatedOverviewDrone(motors: Int, selectedMotor: Int, speed: Float) {
             drawOval(Color(0xFF334C65), c - Offset(r * .27f, r * .39f), Size(r * .54f, r * .78f))
             drawCircle(accent, r * .09f, c - Offset(0f, r * .20f))
         }
-        Text("Simulation · M%02d · %d%%".format(selectedMotor, speed.toInt()), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("Simulation · M%02d · %d%%".format(selectedMotor, speeds[selectedMotor-1].toInt()), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
